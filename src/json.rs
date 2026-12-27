@@ -9,6 +9,7 @@ pub const MAX_JSON_DEPTH: usize = 64;
 pub enum JsonValue {
     Null,
     Bool(bool),
+    UInt(u64),
     Number(f64),
     String(String),
     Array(Vec<JsonValue>),
@@ -37,6 +38,7 @@ impl JsonValue {
         match self {
             JsonValue::Null => out.push_str("null"),
             JsonValue::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+            JsonValue::UInt(u) => out.push_str(&format!("{u}")),
             JsonValue::Number(n) => {
                 if !n.is_finite() {
                     return Err(DomainError::JsonError(format!(
@@ -103,6 +105,7 @@ impl JsonValue {
 
     pub fn as_f64(&self) -> Result<f64, DomainError> {
         match self {
+            JsonValue::UInt(u) => Ok(*u as f64),
             JsonValue::Number(n) if n.is_finite() => Ok(*n),
             _ => Err(DomainError::JsonError(
                 "expected finite JSON number".to_string(),
@@ -111,14 +114,18 @@ impl JsonValue {
     }
 
     pub fn as_u64(&self) -> Result<u64, DomainError> {
-        const MAX_EXACT_INT: f64 = (1u64 << 53) as f64;
-        let n = self.as_f64()?;
-        if n < 0.0 || n.fract() != 0.0 || n > MAX_EXACT_INT {
-            return Err(DomainError::JsonError(format!(
-                "expected exact non-negative integer <= 2^53, got {n}"
-            )));
+        const MAX_EXACT_FLOAT_INT: f64 = (1u64 << 53) as f64;
+        match self {
+            JsonValue::UInt(u) => Ok(*u),
+            JsonValue::Number(n)
+                if n.is_finite() && *n >= 0.0 && n.fract() == 0.0 && *n < MAX_EXACT_FLOAT_INT =>
+            {
+                Ok(*n as u64)
+            }
+            _ => Err(DomainError::JsonError(
+                "expected exact non-negative integer".to_string(),
+            )),
         }
-        Ok(n as u64)
     }
 
     pub fn as_usize(&self) -> Result<usize, DomainError> {
@@ -214,12 +221,19 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_value(&mut self, depth: usize) -> Result<JsonValue, DomainError> {
-        if depth > MAX_JSON_DEPTH {
-            return Err(self.err("maximum JSON nesting depth exceeded"));
-        }
         match self.peek() {
-            Some(b'{') => self.parse_object(depth + 1),
-            Some(b'[') => self.parse_array(depth + 1),
+            Some(b'{') => {
+                if depth >= MAX_JSON_DEPTH {
+                    return Err(self.err("maximum JSON nesting depth exceeded"));
+                }
+                self.parse_object(depth + 1)
+            }
+            Some(b'[') => {
+                if depth >= MAX_JSON_DEPTH {
+                    return Err(self.err("maximum JSON nesting depth exceeded"));
+                }
+                self.parse_array(depth + 1)
+            }
             Some(b'"') => self.parse_string().map(JsonValue::String),
             Some(b't') => {
                 self.expect_literal(b"true")?;
@@ -233,7 +247,7 @@ impl<'a> Parser<'a> {
                 self.expect_literal(b"null")?;
                 Ok(JsonValue::Null)
             }
-            Some(b'-' | b'0'..=b'9') => self.parse_number().map(JsonValue::Number),
+            Some(b'-' | b'0'..=b'9') => self.parse_number(),
             Some(_) => Err(self.err("unexpected token")),
             None => Err(self.err("unexpected end of input")),
         }
@@ -372,9 +386,12 @@ impl<'a> Parser<'a> {
         Err(self.err("unterminated string"))
     }
 
-    fn parse_number(&mut self) -> Result<f64, DomainError> {
+    fn parse_number(&mut self) -> Result<JsonValue, DomainError> {
         let start = self.pos;
+        let mut is_negative = false;
+        let mut is_float = false;
         if self.peek() == Some(b'-') {
+            is_negative = true;
             self.pos += 1;
         }
         match self.peek() {
@@ -390,6 +407,7 @@ impl<'a> Parser<'a> {
             _ => return Err(self.err("invalid number")),
         }
         if self.peek() == Some(b'.') {
+            is_float = true;
             self.pos += 1;
             if !matches!(self.peek(), Some(b'0'..=b'9')) {
                 return Err(self.err("expected digit after decimal point"));
@@ -399,6 +417,7 @@ impl<'a> Parser<'a> {
             }
         }
         if matches!(self.peek(), Some(b'e' | b'E')) {
+            is_float = true;
             self.pos += 1;
             if matches!(self.peek(), Some(b'+' | b'-')) {
                 self.pos += 1;
@@ -411,13 +430,18 @@ impl<'a> Parser<'a> {
             }
         }
         let raw = &self.src[start..self.pos];
+        if !is_negative && !is_float {
+            if let Ok(u) = raw.parse::<u64>() {
+                return Ok(JsonValue::UInt(u));
+            }
+        }
         let val = raw
             .parse::<f64>()
             .map_err(|_| self.err("failed to parse number"))?;
         if !val.is_finite() {
             return Err(self.err("number overflows finite f64 range"));
         }
-        Ok(val)
+        Ok(JsonValue::Number(val))
     }
 }
 
@@ -444,9 +468,29 @@ mod tests {
         assert!(JsonValue::parse(r#""\uD800""#).is_err());
         let deep = format!(
             "{}{}",
-            "[".repeat(MAX_JSON_DEPTH + 2),
-            "]".repeat(MAX_JSON_DEPTH + 2)
+            "[".repeat(MAX_JSON_DEPTH + 1),
+            "]".repeat(MAX_JSON_DEPTH + 1)
         );
         assert!(JsonValue::parse(&deep).is_err());
+
+        let exact_max_depth = format!(
+            "{}1{}",
+            "[".repeat(MAX_JSON_DEPTH),
+            "]".repeat(MAX_JSON_DEPTH)
+        );
+        assert!(JsonValue::parse(&exact_max_depth).is_ok());
+
+        let v1 = JsonValue::parse("9007199254740992").unwrap();
+        let v2 = JsonValue::parse("9007199254740993").unwrap();
+        assert_eq!(v1.as_u64().unwrap(), 9_007_199_254_740_992);
+        assert_eq!(v2.as_u64().unwrap(), 9_007_199_254_740_993);
+        assert!(JsonValue::parse("9007199254740993.0")
+            .unwrap()
+            .as_u64()
+            .is_err());
+        assert!(JsonValue::parse("18446744073709551616")
+            .unwrap()
+            .as_u64()
+            .is_err());
     }
 }

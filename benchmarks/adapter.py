@@ -28,7 +28,14 @@ class FamineSightClient:
             raise RuntimeError(
                 f"faminesight {subcommand} failed (exit {proc.returncode}): {proc.stderr.strip()}"
             )
-        result: dict[str, Any] = json.loads(proc.stdout)
+        try:
+            result = json.loads(proc.stdout)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(f"invalid JSON response from faminesight {subcommand}: {exc}") from exc
+        if not isinstance(result, dict):
+            raise RuntimeError(
+                f"expected JSON object response from faminesight {subcommand}, got {type(result).__name__}"
+            )
         if result.get("advisory_only") is not True:
             raise RuntimeError("response missing required advisory_only=true invariant")
         return result
