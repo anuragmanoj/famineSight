@@ -152,6 +152,13 @@ impl IsolationForest {
         };
         let norm_factor = avg_path_length(effective_sample_size);
 
+        if (config.n_trees as u128) > (u32::MAX as u128) + 1 {
+            return Err(DomainError::InvalidParameter {
+                name: "n_trees",
+                reason: "requested tree count exceeds u32 arena node address space",
+            });
+        }
+
         let mut tree_roots = Vec::new();
         tree_roots.try_reserve_exact(config.n_trees).map_err(|_| {
             DomainError::InvalidParameter {
@@ -260,6 +267,12 @@ fn push_node(nodes: &mut Vec<IsoNode>, node: IsoNode) -> Result<u32, DomainError
         name: "n_trees",
         reason: "arena node index overflow",
     })?;
+    nodes
+        .try_reserve(1)
+        .map_err(|_| DomainError::InvalidParameter {
+            name: "n_trees",
+            reason: "arena growth allocation failed",
+        })?;
     nodes.push(node);
     Ok(idx)
 }
@@ -437,5 +450,23 @@ mod tests {
         let sb = forest.score(&[b]).unwrap();
         assert!((sa - 0.5).abs() < 1e-12, "expected depth 1 split, got {sa}");
         assert!((sb - 0.5).abs() < 1e-12, "expected depth 1 split, got {sb}");
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn rejects_tree_count_above_u32_arena_address_space() {
+        let data = vec![vec![0.0, 1.0], vec![1.0, 0.0]];
+        let cfg = IsolationForestConfig {
+            n_trees: (u32::MAX as usize) + 2,
+            sample_size: 2,
+            seed: 1,
+        };
+        assert!(matches!(
+            IsolationForest::fit(&data, &cfg),
+            Err(DomainError::InvalidParameter {
+                name: "n_trees",
+                ..
+            })
+        ));
     }
 }
