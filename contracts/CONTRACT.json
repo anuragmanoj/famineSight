@@ -1,0 +1,54 @@
+{
+  "project": "famineSight",
+  "version": "1.0.0",
+  "advisory_only": true,
+  "zero_dependencies": true,
+  "passes": false,
+  "repro_cmd": "cargo test --release",
+  "verify_cmd": "cargo test --release && python3 benchmarks/bench.py --verify",
+  "numerical_parity_tol": 1e-06,
+  "simplex_tol": 1e-06,
+  "benchmark_workload": {
+    "regions": 50,
+    "steps_per_region": 365,
+    "sources_per_step": 7,
+    "total_observations": 127750,
+    "metrics": [
+      "wall_clock_ms",
+      "throughput_obs_per_sec",
+      "speedup_vs_python"
+    ]
+  },
+  "milestones": [
+    {
+      "issue": 1,
+      "title": "Domain types, validation, and safety invariants",
+      "passes": false
+    },
+    {
+      "issue": 2,
+      "title": "Core algorithm engine",
+      "passes": false
+    },
+    {
+      "issue": 3,
+      "title": "Region-parallel engine, pooled storage, and advisory policy",
+      "passes": false
+    },
+    {
+      "issue": 4,
+      "title": "Strict JSON codec, CLI, and Python adapter",
+      "passes": false
+    },
+    {
+      "issue": 5,
+      "title": "Unit, edge-case, and determinism tests",
+      "passes": false
+    },
+    {
+      "issue": 6,
+      "title": "Reproducible benchmark harness, ADRs, and README",
+      "passes": false
+    }
+  ]
+}
