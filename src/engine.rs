@@ -41,6 +41,8 @@ pub fn resolve_threads(requested: usize) -> usize {
     }
 }
 
+type RegionFusionBatch = Vec<(RegionId, Result<Vec<FusedState>, DomainError>)>;
+
 /// Run robust MAD-Kalman fusion across regions in parallel using scoped threads.
 ///
 /// Output ordering and numeric values are deterministic across worker counts.
@@ -73,30 +75,29 @@ pub fn fuse_regions_parallel(
     }
 
     let chunk_size = entries.len().div_ceil(workers);
-    let chunk_results: Vec<Vec<(RegionId, Result<Vec<FusedState>, DomainError>)>> =
-        std::thread::scope(|scope| {
-            let mut handles = Vec::new();
-            for chunk in entries.chunks(chunk_size) {
-                handles.push(scope.spawn(move || {
-                    chunk
-                        .iter()
-                        .map(|(region, region_obs)| {
-                            (region.clone(), fuse_region(region, region_obs, config))
-                        })
-                        .collect::<Vec<_>>()
-                }));
-            }
-            handles
-                .into_iter()
-                .map(|h| match h.join() {
-                    Ok(res) => res,
-                    Err(_) => vec![(
-                        String::new(),
-                        Err(DomainError::IoError("worker thread panicked".to_string())),
-                    )],
-                })
-                .collect()
-        });
+    let chunk_results: Vec<RegionFusionBatch> = std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for chunk in entries.chunks(chunk_size) {
+            handles.push(scope.spawn(move || {
+                chunk
+                    .iter()
+                    .map(|(region, region_obs)| {
+                        (region.clone(), fuse_region(region, region_obs, config))
+                    })
+                    .collect::<Vec<_>>()
+            }));
+        }
+        handles
+            .into_iter()
+            .map(|h| match h.join() {
+                Ok(res) => res,
+                Err(_) => vec![(
+                    String::new(),
+                    Err(DomainError::IoError("worker thread panicked".to_string())),
+                )],
+            })
+            .collect()
+    });
 
     let mut out = BTreeMap::new();
     for batch in chunk_results {
