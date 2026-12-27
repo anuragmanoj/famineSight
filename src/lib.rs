@@ -1,5 +1,6 @@
 pub mod anomaly;
 pub mod domain;
+pub mod forecast;
 pub mod fusion;
 pub mod rng;
 
@@ -8,6 +9,9 @@ pub use domain::{
     normalize_simplex, validate_forecast, validate_observation, validate_observations,
     validate_region, validate_simplex, AlertLevel, DomainError, Forecast, FusedState, IpcPhase,
     RegionId, SignalObservation, SignalSource, TimeStep, SIMPLEX_TOL, SOURCE_COUNT,
+};
+pub use forecast::{
+    build_lagged_features, softmax_stable, stress_to_ipc_phase, ForecastConfig, SoftmaxForecaster,
 };
 pub use fusion::{fuse_all, fuse_region, median_and_mad, robust_z_scores, FusionConfig, MAD_SCALE};
 pub use rng::SplitMix64;
