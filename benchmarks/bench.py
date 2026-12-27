@@ -73,7 +73,10 @@ def median_sorted(values: list[float]) -> float:
     mid = n // 2
     if n % 2 == 1:
         return values[mid]
-    return values[mid - 1] + 0.5 * (values[mid] - values[mid - 1])
+    a, b = values[mid - 1], values[mid]
+    if (a < 0.0) != (b < 0.0):
+        return a * 0.5 + b * 0.5
+    return a + 0.5 * (b - a)
 
 
 def median_and_mad(values: list[float]) -> tuple[float, float]:
@@ -106,6 +109,9 @@ def fuse_region_py(
 
     min_step = min(by_step)
     max_step = max(by_step)
+    max_span = int(cfg.get("max_timeline_span", 100000))
+    if max_step - min_step > max_span:
+        raise ValueError(f"time-step gap {max_step - min_step} exceeds max_timeline_span {max_span}")
     state = 0.0
     var = cfg["initial_variance"]
     p_noise = cfg["process_noise"]
@@ -120,11 +126,11 @@ def fuse_region_py(
         entries = by_step.get(step)
         if entries:
             for source, z, conf in entries:
-                used += 1
-                seen.add(source)
                 r = r_base / max(conf, eps)
                 if not math.isfinite(r):
                     continue
+                used += 1
+                seen.add(source)
                 gain = p_pred / (p_pred + r)
                 s_pred += gain * (z - s_pred)
                 p_pred = max((1.0 - gain) * p_pred, 0.0)
@@ -459,6 +465,22 @@ def default_cfg(epochs: int = 20, n_trees: int = 100) -> dict[str, Any]:
 
 
 def verify_parity(client: FamineSightClient) -> dict[str, float]:
+    # 0. Reference-implementation edge-case guards.
+    assert median_sorted([-1e308, 1e308]) == 0.0, "median_sorted overflowed on opposite signs"
+    span_cfg = {**default_cfg()["fusion"], "max_timeline_span": 5}
+    span_ok = [
+        {"region": "SPAN", "step": 0, "source": "AcledConflict", "value": 1.0, "confidence": 0.9},
+        {"region": "SPAN", "step": 5, "source": "AcledConflict", "value": 2.0, "confidence": 0.9},
+    ]
+    assert len(fuse_region_py("SPAN", span_ok, span_cfg)) == 6
+    span_too_wide = [span_ok[0], {**span_ok[1], "step": 6}]
+    try:
+        fuse_region_py("SPAN", span_too_wide, span_cfg)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError when step gap exceeds max_timeline_span")
+
     # 1. Fusion parity (includes missing steps and zero-MAD source).
     obs = generate_dataset(4, 15, seed=7)
     obs = [o for o in obs if not (o["region"] == "REG-01" and o["step"] == 5)]
