@@ -15,7 +15,7 @@ fn build_fixture(regions: usize, steps: u64) -> Vec<SignalObservation> {
                     continue;
                 }
                 let value = match source {
-                    SignalSource::IpcPhase => ((rng.next_usize_bounded(5) + 1) as f64),
+                    SignalSource::IpcPhase => (rng.next_usize_bounded(5) + 1) as f64,
                     SignalSource::ChirpsRainfall => 10.0 + rng.next_f64_unit() * 140.0,
                     SignalSource::NdviVegetation => 0.1 + rng.next_f64_unit() * 0.7,
                     _ => rng.next_f64_unit() * 100.0 + (r as f64) * 2.5,

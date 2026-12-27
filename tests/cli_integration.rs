@@ -61,18 +61,15 @@ fn cli_fuse_anomaly_forecast_and_bench_contracts() {
 
     let fuse_json = JsonValue::parse(out1.trim()).unwrap();
     let fuse_obj = fuse_json.as_object().unwrap();
-    assert_eq!(fuse_obj["advisory_only"].as_bool().unwrap(), true);
+    assert!(fuse_obj["advisory_only"].as_bool().unwrap());
     assert_eq!(fuse_obj["fused"].as_object().unwrap().len(), 2);
 
     let (ok, fc_out, err) = run_cli("forecast", obs_payload);
     assert!(ok, "stderr={err}");
     let fc_json = JsonValue::parse(fc_out.trim()).unwrap();
-    assert_eq!(
-        fc_json.as_object().unwrap()["advisory_only"]
-            .as_bool()
-            .unwrap(),
-        true
-    );
+    assert!(fc_json.as_object().unwrap()["advisory_only"]
+        .as_bool()
+        .unwrap());
     assert_eq!(
         fc_json.as_object().unwrap()["forecasts"]
             .as_object()
