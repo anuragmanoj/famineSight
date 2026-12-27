@@ -112,7 +112,13 @@ impl IsolationForest {
 
         let mut rng = SplitMix64::new(config.seed);
         let mut all_indices: Vec<usize> = (0..data.len()).collect();
-        let mut trees = Vec::with_capacity(config.n_trees);
+        let mut trees = Vec::new();
+        trees
+            .try_reserve_exact(config.n_trees)
+            .map_err(|_| DomainError::InvalidParameter {
+                name: "n_trees",
+                reason: "requested tree count exceeds allocatable capacity",
+            })?;
 
         for _ in 0..config.n_trees {
             // Partial Fisher-Yates draws `effective_sample_size` unique indices deterministically.
@@ -214,7 +220,12 @@ fn build_node(
 
     let pick = rng.next_usize_bounded(candidate_feats.len());
     let (split_feat, min_v, max_v) = candidate_feats[pick];
-    let split_val = rng.next_f64_range(min_v, max_v);
+    let raw_split = rng.next_f64_range(min_v, max_v);
+    let split_val = if raw_split > min_v && raw_split <= max_v {
+        raw_split
+    } else {
+        max_v
+    };
 
     let mut left_idx = Vec::with_capacity(indices.len());
     let mut right_idx = Vec::with_capacity(indices.len());
@@ -299,5 +310,39 @@ mod tests {
         assert_eq!(forest.effective_sample_size(), 10);
         let score = forest.score(&[3.0, 3.0]).unwrap();
         assert!((0.0..=1.0).contains(&score));
+    }
+
+    #[test]
+    fn rejects_unallocatable_tree_count_without_panic() {
+        let data = vec![vec![0.0, 1.0], vec![1.0, 0.0]];
+        let cfg = IsolationForestConfig {
+            n_trees: usize::MAX,
+            sample_size: 2,
+            seed: 1,
+        };
+        assert!(matches!(
+            IsolationForest::fit(&data, &cfg),
+            Err(DomainError::InvalidParameter {
+                name: "n_trees",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn adjacent_floats_still_partition_cleanly() {
+        let a = 1.0_f64;
+        let b = f64::from_bits(a.to_bits() + 1);
+        let data = vec![vec![a], vec![b]];
+        let cfg = IsolationForestConfig {
+            n_trees: 16,
+            sample_size: 2,
+            seed: 3,
+        };
+        let forest = IsolationForest::fit(&data, &cfg).unwrap();
+        let sa = forest.score(&[a]).unwrap();
+        let sb = forest.score(&[b]).unwrap();
+        assert!((sa - 0.5).abs() < 1e-12, "expected depth 1 split, got {sa}");
+        assert!((sb - 0.5).abs() < 1e-12, "expected depth 1 split, got {sb}");
     }
 }
