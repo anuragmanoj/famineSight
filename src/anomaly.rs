@@ -50,26 +50,62 @@ pub fn avg_path_length(n: usize) -> f64 {
     }
 }
 
-#[derive(Debug, Clone)]
-enum IsoNode {
-    Internal {
-        split_feat: usize,
-        split_val: f64,
-        left: Box<IsoNode>,
-        right: Box<IsoNode>,
-    },
-    Leaf {
-        size: usize,
-    },
+/// Compact pooled node stored contiguously inside `IsolationForest::nodes`.
+#[derive(Debug, Clone, Copy)]
+struct IsoNode {
+    split_val: f64,
+    split_feat: u32,
+    left: u32,
+    right: u32,
+    size: u32,
+    is_leaf: bool,
 }
 
-/// Deterministic Isolation Forest model using `SplitMix64` for subsampling and splits.
+impl IsoNode {
+    fn leaf(size: usize) -> Result<Self, DomainError> {
+        let size_u32 = u32::try_from(size).map_err(|_| DomainError::InvalidParameter {
+            name: "sample_size",
+            reason: "leaf size exceeds u32 arena limit",
+        })?;
+        Ok(Self {
+            split_val: 0.0,
+            split_feat: 0,
+            left: 0,
+            right: 0,
+            size: size_u32,
+            is_leaf: true,
+        })
+    }
+
+    fn internal(
+        split_feat: usize,
+        split_val: f64,
+        left: u32,
+        right: u32,
+    ) -> Result<Self, DomainError> {
+        let feat_u32 = u32::try_from(split_feat).map_err(|_| DomainError::InvalidParameter {
+            name: "n_features",
+            reason: "feature index exceeds u32 arena limit",
+        })?;
+        Ok(Self {
+            split_val,
+            split_feat: feat_u32,
+            left,
+            right,
+            size: 0,
+            is_leaf: false,
+        })
+    }
+}
+
+/// Deterministic Isolation Forest model backed by a contiguous pooled node arena.
 #[derive(Debug, Clone)]
 pub struct IsolationForest {
     n_features: usize,
     effective_sample_size: usize,
     norm_factor: f64,
-    trees: Vec<IsoNode>,
+    nodes: Vec<IsoNode>,
+    tree_roots: Vec<u32>,
 }
 
 impl IsolationForest {
@@ -83,6 +119,12 @@ impl IsolationForest {
             return Err(DomainError::InvalidParameter {
                 name: "n_features",
                 reason: "feature vectors must not be empty",
+            });
+        }
+        if u32::try_from(n_features).is_err() {
+            return Err(DomainError::InvalidParameter {
+                name: "n_features",
+                reason: "feature count exceeds u32 arena limit",
             });
         }
         for row in data {
@@ -110,15 +152,38 @@ impl IsolationForest {
         };
         let norm_factor = avg_path_length(effective_sample_size);
 
-        let mut rng = SplitMix64::new(config.seed);
-        let mut all_indices: Vec<usize> = (0..data.len()).collect();
-        let mut trees = Vec::new();
-        trees
-            .try_reserve_exact(config.n_trees)
-            .map_err(|_| DomainError::InvalidParameter {
+        if (config.n_trees as u128) > (u32::MAX as u128) + 1 {
+            return Err(DomainError::InvalidParameter {
+                name: "n_trees",
+                reason: "requested tree count exceeds u32 arena node address space",
+            });
+        }
+
+        let mut tree_roots = Vec::new();
+        tree_roots.try_reserve_exact(config.n_trees).map_err(|_| {
+            DomainError::InvalidParameter {
                 name: "n_trees",
                 reason: "requested tree count exceeds allocatable capacity",
+            }
+        })?;
+
+        let est_nodes = config
+            .n_trees
+            .checked_mul(effective_sample_size.saturating_mul(2))
+            .ok_or(DomainError::InvalidParameter {
+                name: "n_trees",
+                reason: "arena node count overflow",
             })?;
+        let mut nodes = Vec::new();
+        nodes
+            .try_reserve_exact(est_nodes.min(config.n_trees.saturating_mul(64)))
+            .map_err(|_| DomainError::InvalidParameter {
+                name: "n_trees",
+                reason: "arena capacity exceeds allocatable memory",
+            })?;
+
+        let mut rng = SplitMix64::new(config.seed);
+        let mut all_indices: Vec<usize> = (0..data.len()).collect();
 
         for _ in 0..config.n_trees {
             // Partial Fisher-Yates draws `effective_sample_size` unique indices deterministically.
@@ -128,20 +193,33 @@ impl IsolationForest {
                 all_indices.swap(i, j);
             }
             let sample = &all_indices[..effective_sample_size];
-            let tree = build_node(data, sample, n_features, 0, height_limit, &mut rng);
-            trees.push(tree);
+            let root = build_node(
+                &mut nodes,
+                data,
+                sample,
+                n_features,
+                0,
+                height_limit,
+                &mut rng,
+            )?;
+            tree_roots.push(root);
         }
 
         Ok(Self {
             n_features,
             effective_sample_size,
             norm_factor,
-            trees,
+            nodes,
+            tree_roots,
         })
     }
 
     pub fn tree_count(&self) -> usize {
-        self.trees.len()
+        self.tree_roots.len()
+    }
+
+    pub fn node_count(&self) -> usize {
+        self.nodes.len()
     }
 
     pub fn effective_sample_size(&self) -> usize {
@@ -166,8 +244,12 @@ impl IsolationForest {
         if self.norm_factor <= 0.0 {
             return Ok(0.0);
         }
-        let total_path: f64 = self.trees.iter().map(|t| path_length(t, point, 0.0)).sum();
-        let mean_path = total_path / (self.trees.len() as f64);
+        let total_path: f64 = self
+            .tree_roots
+            .iter()
+            .map(|&root| path_length(&self.nodes, root, point))
+            .sum();
+        let mean_path = total_path / (self.tree_roots.len() as f64);
         Ok(2.0_f64.powf(-mean_path / self.norm_factor).clamp(0.0, 1.0))
     }
 
@@ -180,18 +262,32 @@ impl IsolationForest {
     }
 }
 
+fn push_node(nodes: &mut Vec<IsoNode>, node: IsoNode) -> Result<u32, DomainError> {
+    let idx = u32::try_from(nodes.len()).map_err(|_| DomainError::InvalidParameter {
+        name: "n_trees",
+        reason: "arena node index overflow",
+    })?;
+    nodes
+        .try_reserve(1)
+        .map_err(|_| DomainError::InvalidParameter {
+            name: "n_trees",
+            reason: "arena growth allocation failed",
+        })?;
+    nodes.push(node);
+    Ok(idx)
+}
+
 fn build_node(
+    nodes: &mut Vec<IsoNode>,
     data: &[Vec<f64>],
     indices: &[usize],
     n_features: usize,
     depth: usize,
     height_limit: usize,
     rng: &mut SplitMix64,
-) -> IsoNode {
+) -> Result<u32, DomainError> {
     if depth >= height_limit || indices.len() <= 1 {
-        return IsoNode::Leaf {
-            size: indices.len(),
-        };
+        return push_node(nodes, IsoNode::leaf(indices.len())?);
     }
 
     let mut candidate_feats: Vec<(usize, f64, f64)> = Vec::new();
@@ -213,9 +309,7 @@ fn build_node(
     }
 
     if candidate_feats.is_empty() {
-        return IsoNode::Leaf {
-            size: indices.len(),
-        };
+        return push_node(nodes, IsoNode::leaf(indices.len())?);
     }
 
     let pick = rng.next_usize_bounded(candidate_feats.len());
@@ -238,39 +332,47 @@ fn build_node(
     }
 
     if left_idx.is_empty() || right_idx.is_empty() {
-        return IsoNode::Leaf {
-            size: indices.len(),
-        };
+        return push_node(nodes, IsoNode::leaf(indices.len())?);
     }
 
-    let left = build_node(data, &left_idx, n_features, depth + 1, height_limit, rng);
-    let right = build_node(data, &right_idx, n_features, depth + 1, height_limit, rng);
-    IsoNode::Internal {
-        split_feat,
-        split_val,
-        left: Box::new(left),
-        right: Box::new(right),
-    }
+    let left = build_node(
+        nodes,
+        data,
+        &left_idx,
+        n_features,
+        depth + 1,
+        height_limit,
+        rng,
+    )?;
+    let right = build_node(
+        nodes,
+        data,
+        &right_idx,
+        n_features,
+        depth + 1,
+        height_limit,
+        rng,
+    )?;
+    push_node(
+        nodes,
+        IsoNode::internal(split_feat, split_val, left, right)?,
+    )
 }
 
-fn path_length(mut node: &IsoNode, point: &[f64], mut depth: f64) -> f64 {
+fn path_length(nodes: &[IsoNode], root: u32, point: &[f64]) -> f64 {
+    let mut idx = root as usize;
+    let mut depth = 0.0_f64;
     loop {
-        match node {
-            IsoNode::Leaf { size } => return depth + avg_path_length(*size),
-            IsoNode::Internal {
-                split_feat,
-                split_val,
-                left,
-                right,
-            } => {
-                depth += 1.0;
-                node = if point[*split_feat] < *split_val {
-                    left
-                } else {
-                    right
-                };
-            }
+        let node = nodes[idx];
+        if node.is_leaf {
+            return depth + avg_path_length(node.size as usize);
         }
+        depth += 1.0;
+        idx = if point[node.split_feat as usize] < node.split_val {
+            node.left as usize
+        } else {
+            node.right as usize
+        };
     }
 }
 
@@ -296,6 +398,9 @@ mod tests {
         let inlier = forest.score(&[0.0, 0.0]).unwrap();
         let outlier = forest.score(&[12.0, -10.0]).unwrap();
         assert!(outlier > inlier + 0.15, "outlier={outlier} inlier={inlier}");
+        assert_eq!(forest.tree_count(), 80);
+        assert!(forest.node_count() >= 80);
+        assert!(forest.node_count() <= 80 * 2 * 64);
     }
 
     #[test]
@@ -308,6 +413,7 @@ mod tests {
         };
         let forest = IsolationForest::fit(&data, &cfg).unwrap();
         assert_eq!(forest.effective_sample_size(), 10);
+        assert_eq!(forest.node_count(), 16);
         let score = forest.score(&[3.0, 3.0]).unwrap();
         assert!((0.0..=1.0).contains(&score));
     }
@@ -344,5 +450,23 @@ mod tests {
         let sb = forest.score(&[b]).unwrap();
         assert!((sa - 0.5).abs() < 1e-12, "expected depth 1 split, got {sa}");
         assert!((sb - 0.5).abs() < 1e-12, "expected depth 1 split, got {sb}");
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn rejects_tree_count_above_u32_arena_address_space() {
+        let data = vec![vec![0.0, 1.0], vec![1.0, 0.0]];
+        let cfg = IsolationForestConfig {
+            n_trees: (u32::MAX as usize) + 2,
+            sample_size: 2,
+            seed: 1,
+        };
+        assert!(matches!(
+            IsolationForest::fit(&data, &cfg),
+            Err(DomainError::InvalidParameter {
+                name: "n_trees",
+                ..
+            })
+        ));
     }
 }
