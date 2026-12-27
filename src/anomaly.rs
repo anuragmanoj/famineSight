@@ -189,8 +189,7 @@ fn build_node(
     }
 
     let mut candidate_feats: Vec<(usize, f64, f64)> = Vec::new();
-    for feat in 0..n_features {
-        let first = data[indices[0]][feat];
+    for (feat, &first) in data[indices[0]].iter().enumerate().take(n_features) {
         let mut min_v = first;
         let mut max_v = first;
         for &idx in &indices[1..] {

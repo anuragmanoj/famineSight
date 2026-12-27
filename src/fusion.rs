@@ -246,7 +246,13 @@ pub fn fuse_all(
 mod tests {
     use super::*;
 
-    fn obs(region: &str, step: TimeStep, source: SignalSource, value: f64, conf: f64) -> SignalObservation {
+    fn obs(
+        region: &str,
+        step: TimeStep,
+        source: SignalSource,
+        value: f64,
+        conf: f64,
+    ) -> SignalObservation {
         SignalObservation {
             region: region.to_string(),
             step,

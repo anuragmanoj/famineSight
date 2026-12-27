@@ -1,6 +1,4 @@
-use crate::domain::{
-    validate_simplex, DomainError, FusedState, IpcPhase, SOURCE_COUNT,
-};
+use crate::domain::{validate_simplex, DomainError, FusedState, IpcPhase, SOURCE_COUNT};
 
 const NUM_CLASSES: usize = 5;
 
@@ -238,10 +236,10 @@ impl SoftmaxForecaster {
 
             for (row, &label) in x.iter().zip(y.iter()) {
                 let mut logits = bias;
-                for k in 0..NUM_CLASSES {
+                for (k, logit) in logits.iter_mut().enumerate() {
                     let offset = k * n_features;
                     for (j, &xj) in row.iter().enumerate() {
-                        logits[k] += weights[offset + j] * xj;
+                        *logit += weights[offset + j] * xj;
                     }
                 }
                 let probs = softmax_stable(&logits)?;
@@ -267,7 +265,8 @@ impl SoftmaxForecaster {
                 }
                 let offset = k * n_features;
                 for j in 0..n_features {
-                    let g = grad_w[offset + j] * inv_weight + config.l2_lambda * weights[offset + j];
+                    let g =
+                        grad_w[offset + j] * inv_weight + config.l2_lambda * weights[offset + j];
                     weights[offset + j] -= config.learning_rate * g;
                     if !weights[offset + j].is_finite() {
                         return Err(DomainError::InvalidParameter {
@@ -306,10 +305,10 @@ impl SoftmaxForecaster {
             }
         }
         let mut logits = self.bias;
-        for k in 0..NUM_CLASSES {
+        for (k, logit) in logits.iter_mut().enumerate() {
             let offset = k * self.n_features;
             for (j, &xj) in features.iter().enumerate() {
-                logits[k] += self.weights[offset + j] * xj;
+                *logit += self.weights[offset + j] * xj;
             }
         }
         softmax_stable(&logits)
