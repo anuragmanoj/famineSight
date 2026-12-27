@@ -6,9 +6,9 @@
 
 | Implementation | Wall-Clock (ms) | Throughput (obs/sec) | Speedup vs Python |
 | --- | ---: | ---: | ---: |
-| Pure-Python baseline | 1533.83 | 83,288 | 1.00x |
-| Rust binary (subprocess e2e) | 277.05 | 461,104 | 5.54x |
-| Rust engine (internal) | 33.37 | 3,828,184 | 45.96x |
+| Pure-Python baseline | 1457.27 | 87,664 | 1.00x |
+| Rust binary (subprocess e2e) | 221.69 | 576,244 | 6.57x |
+| Rust engine (internal) | 30.55 | 4,181,709 | 47.70x |
 
 ## Parity Verification (`<= 1e-6`)
 

@@ -14,13 +14,13 @@
     "max_forecast_abs_err": 2.220446049250313e-16,
     "max_full_anomaly_abs_err": 1.1102230246251565e-16,
     "max_full_forecast_abs_err": 2.1649348980190553e-15,
-    "python_wall_ms": 1533.827,
-    "rust_subprocess_wall_ms": 277.052,
-    "rust_engine_ms": 33.371,
-    "rust_subprocess_throughput_obs_per_sec": 461104.0,
-    "rust_engine_throughput_obs_per_sec": 3828183.8,
-    "speedup_subprocess_vs_python": 5.54,
-    "speedup_engine_vs_python": 45.96
+    "python_wall_ms": 1457.266,
+    "rust_subprocess_wall_ms": 221.694,
+    "rust_engine_ms": 30.55,
+    "rust_subprocess_throughput_obs_per_sec": 576243.9,
+    "rust_engine_throughput_obs_per_sec": 4181709.4,
+    "speedup_subprocess_vs_python": 6.57,
+    "speedup_engine_vs_python": 47.7
   },
   "benchmark_workload": {
     "regions": 50,

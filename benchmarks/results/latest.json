@@ -21,13 +21,13 @@
     "sample_size": 256,
     "epochs": 20,
     "lag_window": 3,
-    "python_wall_ms": 1533.827,
-    "python_throughput_obs_per_sec": 83288.4,
-    "rust_subprocess_wall_ms": 277.052,
-    "rust_subprocess_throughput_obs_per_sec": 461104.0,
-    "rust_engine_ms": 33.371,
-    "rust_engine_throughput_obs_per_sec": 3828183.8,
-    "speedup_subprocess_vs_python": 5.54,
-    "speedup_engine_vs_python": 45.96
+    "python_wall_ms": 1457.266,
+    "python_throughput_obs_per_sec": 87664.2,
+    "rust_subprocess_wall_ms": 221.694,
+    "rust_subprocess_throughput_obs_per_sec": 576243.9,
+    "rust_engine_ms": 30.55,
+    "rust_engine_throughput_obs_per_sec": 4181709.4,
+    "speedup_subprocess_vs_python": 6.57,
+    "speedup_engine_vs_python": 47.7
   }
 }

@@ -47,9 +47,9 @@ Measured on `macOS-27.2.1-arm64-arm-64bit` (Python `3.12.7`) with `50` regions Ã
 
 | Implementation | Wall-Clock (ms) | Throughput (obs/sec) | Speedup vs Python |
 | --- | ---: | ---: | ---: |
-| Pure-Python baseline | 1533.83 | 83,288 | 1.00x |
-| Rust binary (subprocess e2e) | 277.05 | 461,104 | 5.54x |
-| Rust engine (internal) | 33.37 | 3,828,184 | 45.96x |
+| Pure-Python baseline | 1457.27 | 87,664 | 1.00x |
+| Rust binary (subprocess e2e) | 221.69 | 576,244 | 6.57x |
+| Rust engine (internal) | 30.55 | 4,181,709 | 47.70x |
 
 Parity checks (`<= 1e-6`): fusion `0.000e+00`, anomaly `1.665e-16`, direct softmax `2.220e-16`, full-workload anomaly `1.110e-16`, full-workload forecast `2.165e-15`.
 
