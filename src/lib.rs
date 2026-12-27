@@ -1,5 +1,6 @@
 pub mod anomaly;
 pub mod domain;
+pub mod engine;
 pub mod forecast;
 pub mod fusion;
 pub mod policy;
@@ -10,6 +11,9 @@ pub use domain::{
     normalize_simplex, validate_forecast, validate_observation, validate_observations,
     validate_region, validate_simplex, AlertLevel, DomainError, Forecast, FusedState, IpcPhase,
     RegionId, SignalObservation, SignalSource, TimeStep, SIMPLEX_TOL, SOURCE_COUNT,
+};
+pub use engine::{
+    fuse_regions_parallel, resolve_threads, run_pipeline, EngineConfig, PipelineOutput,
 };
 pub use forecast::{
     build_lagged_features, softmax_stable, stress_to_ipc_phase, ForecastConfig, SoftmaxForecaster,
