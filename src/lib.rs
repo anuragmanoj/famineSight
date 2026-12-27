@@ -3,6 +3,7 @@ pub mod domain;
 pub mod engine;
 pub mod forecast;
 pub mod fusion;
+pub mod json;
 pub mod policy;
 pub mod rng;
 
@@ -19,5 +20,6 @@ pub use forecast::{
     build_lagged_features, softmax_stable, stress_to_ipc_phase, ForecastConfig, SoftmaxForecaster,
 };
 pub use fusion::{fuse_all, fuse_region, median_and_mad, robust_z_scores, FusionConfig, MAD_SCALE};
+pub use json::{JsonValue, MAX_JSON_DEPTH};
 pub use policy::{AdvisoryPolicy, PolicyDecision};
 pub use rng::SplitMix64;
