@@ -78,6 +78,22 @@ fn pipeline_is_bit_identical_across_threads_and_repeats() {
         };
         let out = run_pipeline(&data, &cfg).unwrap();
         assert!(out.advisory_only);
+        assert_eq!(ref_out, out);
+        assert_eq!(
+            ref_out.fused.keys().collect::<Vec<_>>(),
+            out.fused.keys().collect::<Vec<_>>()
+        );
+        for (region, ref_states) in &ref_out.fused {
+            let states = &out.fused[region];
+            assert_eq!(ref_states.len(), states.len());
+            for (sa, sb) in ref_states.iter().zip(states.iter()) {
+                assert_eq!(sa.step, sb.step);
+                assert_eq!(sa.stress_index.to_bits(), sb.stress_index.to_bits());
+                assert_eq!(sa.variance.to_bits(), sb.variance.to_bits());
+                assert_eq!(sa.observations_used, sb.observations_used);
+                assert_eq!(sa.missing_sources, sb.missing_sources);
+            }
+        }
         assert_eq!(
             ref_out.forecasts.keys().collect::<Vec<_>>(),
             out.forecasts.keys().collect::<Vec<_>>()

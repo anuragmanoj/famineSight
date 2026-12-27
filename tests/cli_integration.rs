@@ -78,13 +78,20 @@ fn cli_fuse_anomaly_forecast_and_bench_contracts() {
         2
     );
 
-    let anom_payload = r#"{"points":[[0,0],[0.1,0.1],[-0.1,0.1],[8,8]],"config":{"n_trees":20,"sample_size":4,"seed":7}}"#;
+    let anom_payload = r#"{"points":[[0,0],[0.1,0.1],[-0.1,0.1],[0.05,-0.05],[0.02,0.08],[-0.06,-0.04],[8,8]],"config":{"n_trees":40,"sample_size":7,"seed":7}}"#;
     let (ok, an_out, err) = run_cli("anomaly", anom_payload);
     assert!(ok, "stderr={err}");
     let an_json = JsonValue::parse(an_out.trim()).unwrap();
     let scores = an_json.as_object().unwrap()["scores"].as_array().unwrap();
-    assert_eq!(scores.len(), 4);
-    assert!(scores[3].as_f64().unwrap() >= scores[0].as_f64().unwrap());
+    assert_eq!(scores.len(), 7);
+    let outlier = scores[6].as_f64().unwrap();
+    for (idx, inlier_val) in scores[..6].iter().enumerate() {
+        let inlier = inlier_val.as_f64().unwrap();
+        assert!(
+            outlier > inlier,
+            "expected outlier score ({outlier}) > inlier[{idx}] ({inlier})"
+        );
+    }
 
     let (ok, b_out, err) = run_cli("bench", obs_payload);
     assert!(ok, "stderr={err}");
