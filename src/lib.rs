@@ -2,6 +2,7 @@ pub mod anomaly;
 pub mod domain;
 pub mod forecast;
 pub mod fusion;
+pub mod policy;
 pub mod rng;
 
 pub use anomaly::{avg_path_length, IsolationForest, IsolationForestConfig};
@@ -14,4 +15,5 @@ pub use forecast::{
     build_lagged_features, softmax_stable, stress_to_ipc_phase, ForecastConfig, SoftmaxForecaster,
 };
 pub use fusion::{fuse_all, fuse_region, median_and_mad, robust_z_scores, FusionConfig, MAD_SCALE};
+pub use policy::{AdvisoryPolicy, PolicyDecision};
 pub use rng::SplitMix64;
