@@ -230,3 +230,94 @@ impl fmt::Display for DomainError {
 }
 
 impl std::error::Error for DomainError {}
+
+/// Validate a non-empty region identifier.
+pub fn validate_region(region: &str) -> Result<(), DomainError> {
+    if region.trim().is_empty() {
+        return Err(DomainError::EmptyRegion);
+    }
+    Ok(())
+}
+
+/// Validate a single observation's region, finite value, and bounded confidence.
+pub fn validate_observation(obs: &SignalObservation) -> Result<(), DomainError> {
+    validate_region(&obs.region)?;
+    if !obs.value.is_finite() {
+        return Err(DomainError::NonFiniteValue {
+            field: "value",
+            value: obs.value,
+        });
+    }
+    if !obs.confidence.is_finite() || !(0.0..=1.0).contains(&obs.confidence) {
+        return Err(DomainError::ConfidenceOutOfRange(obs.confidence));
+    }
+    if obs.source == SignalSource::IpcPhase {
+        let rounded = obs.value.round();
+        if (obs.value - rounded).abs() > 1e-9 || !(1.0..=5.0).contains(&rounded) {
+            return Err(DomainError::InvalidIpcPhase(rounded.clamp(0.0, 255.0) as u8));
+        }
+    }
+    Ok(())
+}
+
+/// Validate a non-empty slice of observations.
+pub fn validate_observations(observations: &[SignalObservation]) -> Result<(), DomainError> {
+    if observations.is_empty() {
+        return Err(DomainError::EmptyInput("observations"));
+    }
+    for obs in observations {
+        validate_observation(obs)?;
+    }
+    Ok(())
+}
+
+/// Verify that a 5-class probability vector lies on the simplex within `SIMPLEX_TOL`.
+pub fn validate_simplex(probs: &[f64; 5]) -> Result<(), DomainError> {
+    let mut sum = 0.0;
+    for (index, &value) in probs.iter().enumerate() {
+        if !value.is_finite() || value < 0.0 {
+            return Err(DomainError::InvalidProbabilityEntry { index, value });
+        }
+        sum += value;
+    }
+    if (sum - 1.0).abs() > SIMPLEX_TOL {
+        return Err(DomainError::ProbabilitySimplexViolation { sum });
+    }
+    Ok(())
+}
+
+/// Normalize non-negative finite weights onto the 5-class probability simplex.
+pub fn normalize_simplex(raw: [f64; 5]) -> Result<[f64; 5], DomainError> {
+    let mut sum = 0.0;
+    for (index, &value) in raw.iter().enumerate() {
+        if !value.is_finite() || value < 0.0 {
+            return Err(DomainError::InvalidProbabilityEntry { index, value });
+        }
+        sum += value;
+    }
+    if sum <= 0.0 || !sum.is_finite() {
+        return Err(DomainError::ProbabilitySimplexViolation { sum });
+    }
+    let out = [
+        raw[0] / sum,
+        raw[1] / sum,
+        raw[2] / sum,
+        raw[3] / sum,
+        raw[4] / sum,
+    ];
+    validate_simplex(&out)?;
+    Ok(out)
+}
+
+/// Validate an output forecast against region, horizon, simplex, and anomaly invariants.
+pub fn validate_forecast(forecast: &Forecast) -> Result<(), DomainError> {
+    validate_region(&forecast.region)?;
+    if forecast.horizon_steps == 0 {
+        return Err(DomainError::InvalidHorizon(forecast.horizon_steps));
+    }
+    validate_simplex(&forecast.ipc_probs)?;
+    if !forecast.anomaly_score.is_finite() || !(0.0..=1.0).contains(&forecast.anomaly_score) {
+        return Err(DomainError::InvalidAnomalyScore(forecast.anomaly_score));
+    }
+    Ok(())
+}
