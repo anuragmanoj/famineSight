@@ -184,6 +184,7 @@ pub enum DomainError {
     },
     ConfidenceOutOfRange(f64),
     InvalidIpcPhase(u8),
+    InvalidIpcPhaseValue(f64),
     InvalidSignalSource(String),
     InvalidProbabilityEntry {
         index: usize,
@@ -217,11 +218,17 @@ impl fmt::Display for DomainError {
             DomainError::InvalidIpcPhase(p) => {
                 write!(f, "invalid IPC phase {p}; expected integer in 1..=5")
             }
+            DomainError::InvalidIpcPhaseValue(v) => {
+                write!(
+                    f,
+                    "invalid IPC phase value {v}; expected exact integer in 1.0..=5.0"
+                )
+            }
             DomainError::InvalidSignalSource(s) => write!(f, "unknown signal source: {s}"),
             DomainError::InvalidProbabilityEntry { index, value } => {
                 write!(
                     f,
-                    "probability entry [{index}] must be finite and >= 0.0, got {value}"
+                    "probability entry [{index}] must be finite and in [0.0, 1.0], got {value}"
                 )
             }
             DomainError::ProbabilitySimplexViolation { sum } => {
@@ -268,11 +275,10 @@ pub fn validate_observation(obs: &SignalObservation) -> Result<(), DomainError> 
     if !obs.confidence.is_finite() || !(0.0..=1.0).contains(&obs.confidence) {
         return Err(DomainError::ConfidenceOutOfRange(obs.confidence));
     }
-    if obs.source == SignalSource::IpcPhase {
-        let rounded = obs.value.round();
-        if (obs.value - rounded).abs() > 1e-9 || !(1.0..=5.0).contains(&rounded) {
-            return Err(DomainError::InvalidIpcPhase(rounded.clamp(0.0, 255.0) as u8));
-        }
+    if obs.source == SignalSource::IpcPhase
+        && (obs.value.fract() != 0.0 || !(1.0..=5.0).contains(&obs.value))
+    {
+        return Err(DomainError::InvalidIpcPhaseValue(obs.value));
     }
     Ok(())
 }
@@ -292,7 +298,7 @@ pub fn validate_observations(observations: &[SignalObservation]) -> Result<(), D
 pub fn validate_simplex(probs: &[f64; 5]) -> Result<(), DomainError> {
     let mut sum = 0.0;
     for (index, &value) in probs.iter().enumerate() {
-        if !value.is_finite() || value < 0.0 {
+        if !value.is_finite() || !(0.0..=1.0).contains(&value) {
             return Err(DomainError::InvalidProbabilityEntry { index, value });
         }
         sum += value;
@@ -305,22 +311,35 @@ pub fn validate_simplex(probs: &[f64; 5]) -> Result<(), DomainError> {
 
 /// Normalize non-negative finite weights onto the 5-class probability simplex.
 pub fn normalize_simplex(raw: [f64; 5]) -> Result<[f64; 5], DomainError> {
-    let mut sum = 0.0;
+    let mut max_val = 0.0_f64;
     for (index, &value) in raw.iter().enumerate() {
         if !value.is_finite() || value < 0.0 {
             return Err(DomainError::InvalidProbabilityEntry { index, value });
         }
-        sum += value;
+        if value > max_val {
+            max_val = value;
+        }
     }
+    if max_val <= 0.0 {
+        return Err(DomainError::ProbabilitySimplexViolation { sum: 0.0 });
+    }
+    let scaled = [
+        raw[0] / max_val,
+        raw[1] / max_val,
+        raw[2] / max_val,
+        raw[3] / max_val,
+        raw[4] / max_val,
+    ];
+    let sum: f64 = scaled.iter().sum();
     if sum <= 0.0 || !sum.is_finite() {
         return Err(DomainError::ProbabilitySimplexViolation { sum });
     }
     let out = [
-        raw[0] / sum,
-        raw[1] / sum,
-        raw[2] / sum,
-        raw[3] / sum,
-        raw[4] / sum,
+        scaled[0] / sum,
+        scaled[1] / sum,
+        scaled[2] / sum,
+        scaled[3] / sum,
+        scaled[4] / sum,
     ];
     validate_simplex(&out)?;
     Ok(out)
@@ -429,10 +448,15 @@ mod tests {
 
         let mut bad_ipc = sample_obs();
         bad_ipc.source = SignalSource::IpcPhase;
-        bad_ipc.value = 3.5;
+        bad_ipc.value = 2.4;
+        assert_eq!(
+            validate_observation(&bad_ipc),
+            Err(DomainError::InvalidIpcPhaseValue(2.4))
+        );
+        bad_ipc.value = 2.0 + 1e-10;
         assert!(matches!(
             validate_observation(&bad_ipc),
-            Err(DomainError::InvalidIpcPhase(_))
+            Err(DomainError::InvalidIpcPhaseValue(_))
         ));
 
         assert_eq!(
@@ -456,6 +480,19 @@ mod tests {
             validate_simplex(&bad_sum),
             Err(DomainError::ProbabilitySimplexViolation { .. })
         ));
+
+        let mut over_one = [1.0000005, 0.0, 0.0, 0.0, 0.0];
+        assert!(matches!(
+            validate_simplex(&over_one),
+            Err(DomainError::InvalidProbabilityEntry { index: 0, .. })
+        ));
+        over_one[0] = 1.0;
+        assert!(validate_simplex(&over_one).is_ok());
+
+        let max_norm = normalize_simplex([f64::MAX; 5]).unwrap();
+        for p in max_norm {
+            assert!((p - 0.2).abs() < 1e-12);
+        }
 
         let mut neg = ok;
         neg[1] = -0.01;
