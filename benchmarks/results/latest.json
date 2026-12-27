@@ -1,0 +1,33 @@
+{
+  "advisory_only": true,
+  "verified": true,
+  "environment": {
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "python": "3.12.7"
+  },
+  "parity": {
+    "max_fusion_abs_err": 0.0,
+    "max_anomaly_abs_err": 1.6653345369377348e-16,
+    "max_forecast_abs_err": 2.220446049250313e-16,
+    "max_full_anomaly_abs_err": 1.1102230246251565e-16,
+    "max_full_forecast_abs_err": 2.1649348980190553e-15
+  },
+  "benchmark": {
+    "regions": 50,
+    "steps_per_region": 365,
+    "sources_per_step": 7,
+    "total_observations": 127750,
+    "n_trees": 100,
+    "sample_size": 256,
+    "epochs": 20,
+    "lag_window": 3,
+    "python_wall_ms": 1457.266,
+    "python_throughput_obs_per_sec": 87664.2,
+    "rust_subprocess_wall_ms": 221.694,
+    "rust_subprocess_throughput_obs_per_sec": 576243.9,
+    "rust_engine_ms": 30.55,
+    "rust_engine_throughput_obs_per_sec": 4181709.4,
+    "speedup_subprocess_vs_python": 6.57,
+    "speedup_engine_vs_python": 47.7
+  }
+}

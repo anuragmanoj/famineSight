@@ -72,7 +72,13 @@ fn median_sorted(sorted: &[f64]) -> f64 {
     if n % 2 == 1 {
         sorted[mid]
     } else {
-        sorted[mid - 1] + 0.5 * (sorted[mid] - sorted[mid - 1])
+        let a = sorted[mid - 1];
+        let b = sorted[mid];
+        if (a < 0.0) != (b < 0.0) {
+            a * 0.5 + b * 0.5
+        } else {
+            a + 0.5 * (b - a)
+        }
     }
 }
 
@@ -190,12 +196,12 @@ pub fn fuse_region(
 
         if let Some(entries) = by_step.get(&step) {
             for &(source, z, confidence) in entries {
-                observations_used += 1;
-                seen[source.index()] = true;
                 let r = config.obs_noise_base / confidence.max(config.epsilon);
                 if !r.is_finite() {
                     continue;
                 }
+                observations_used += 1;
+                seen[source.index()] = true;
                 let gain = p_pred / (p_pred + r);
                 s_pred += gain * (z - s_pred);
                 p_pred = ((1.0 - gain) * p_pred).max(0.0);
@@ -266,6 +272,11 @@ mod tests {
     fn robust_z_zero_mad_falls_back_to_epsilon() {
         let z = robust_z_scores(&[5.0, 5.0, 5.0, 5.0], 1e-6).unwrap();
         assert_eq!(z, vec![0.0; 4]);
+    }
+
+    #[test]
+    fn median_opposite_extreme_signs_does_not_overflow() {
+        assert_eq!(median_sorted(&[-1e308, 1e308]), 0.0);
     }
 
     #[test]

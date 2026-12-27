@@ -3,11 +3,25 @@
   "version": "1.0.0",
   "advisory_only": true,
   "zero_dependencies": true,
-  "passes": false,
+  "passes": true,
   "repro_cmd": "cargo test --release",
   "verify_cmd": "cargo test --release && python3 benchmarks/bench.py --verify",
-  "numerical_parity_tol": 1e-06,
-  "simplex_tol": 1e-06,
+  "numerical_parity_tol": 1e-6,
+  "simplex_tol": 1e-6,
+  "verified_metrics": {
+    "max_fusion_abs_err": 0.0,
+    "max_anomaly_abs_err": 1.6653345369377348e-16,
+    "max_forecast_abs_err": 2.220446049250313e-16,
+    "max_full_anomaly_abs_err": 1.1102230246251565e-16,
+    "max_full_forecast_abs_err": 2.1649348980190553e-15,
+    "python_wall_ms": 1457.266,
+    "rust_subprocess_wall_ms": 221.694,
+    "rust_engine_ms": 30.55,
+    "rust_subprocess_throughput_obs_per_sec": 576243.9,
+    "rust_engine_throughput_obs_per_sec": 4181709.4,
+    "speedup_subprocess_vs_python": 6.57,
+    "speedup_engine_vs_python": 47.7
+  },
   "benchmark_workload": {
     "regions": 50,
     "steps_per_region": 365,
@@ -23,32 +37,32 @@
     {
       "issue": 1,
       "title": "Domain types, validation, and safety invariants",
-      "passes": false
+      "passes": true
     },
     {
       "issue": 2,
       "title": "Core algorithm engine",
-      "passes": false
+      "passes": true
     },
     {
       "issue": 3,
       "title": "Region-parallel engine, pooled storage, and advisory policy",
-      "passes": false
+      "passes": true
     },
     {
       "issue": 4,
       "title": "Strict JSON codec, CLI, and Python adapter",
-      "passes": false
+      "passes": true
     },
     {
       "issue": 5,
       "title": "Unit, edge-case, and determinism tests",
-      "passes": false
+      "passes": true
     },
     {
       "issue": 6,
       "title": "Reproducible benchmark harness, ADRs, and README",
-      "passes": false
+      "passes": true
     }
   ]
 }
