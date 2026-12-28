@@ -15,6 +15,7 @@ pub use domain::{
 };
 pub use engine::{
     fuse_regions_parallel, resolve_threads, run_pipeline, EngineConfig, PipelineOutput,
+    MAX_WORKER_THREADS,
 };
 pub use forecast::{
     build_lagged_features, softmax_stable, stress_to_ipc_phase, ForecastConfig, SoftmaxForecaster,

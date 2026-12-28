@@ -30,11 +30,11 @@ impl JsonValue {
 
     pub fn to_json_string(&self) -> Result<String, DomainError> {
         let mut out = String::new();
-        self.write_to(&mut out)?;
+        self.write_to(&mut out, 0)?;
         Ok(out)
     }
 
-    fn write_to(&self, out: &mut String) -> Result<(), DomainError> {
+    fn write_to(&self, out: &mut String, depth: usize) -> Result<(), DomainError> {
         match self {
             JsonValue::Null => out.push_str("null"),
             JsonValue::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
@@ -50,16 +50,26 @@ impl JsonValue {
             }
             JsonValue::String(s) => write_escaped_string(s, out),
             JsonValue::Array(items) => {
+                if depth >= MAX_JSON_DEPTH {
+                    return Err(DomainError::JsonError(
+                        "maximum JSON nesting depth exceeded during serialization".to_string(),
+                    ));
+                }
                 out.push('[');
                 for (i, item) in items.iter().enumerate() {
                     if i > 0 {
                         out.push(',');
                     }
-                    item.write_to(out)?;
+                    item.write_to(out, depth + 1)?;
                 }
                 out.push(']');
             }
             JsonValue::Object(map) => {
+                if depth >= MAX_JSON_DEPTH {
+                    return Err(DomainError::JsonError(
+                        "maximum JSON nesting depth exceeded during serialization".to_string(),
+                    ));
+                }
                 out.push('{');
                 for (i, (k, v)) in map.iter().enumerate() {
                     if i > 0 {
@@ -67,7 +77,7 @@ impl JsonValue {
                     }
                     write_escaped_string(k, out);
                     out.push(':');
-                    v.write_to(out)?;
+                    v.write_to(out, depth + 1)?;
                 }
                 out.push('}');
             }
@@ -309,13 +319,25 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_hex4(&mut self) -> Result<u16, DomainError> {
-        if self.pos + 4 > self.bytes.len() {
-            return Err(self.err("incomplete unicode escape"));
+        let end = self
+            .pos
+            .checked_add(4)
+            .ok_or_else(|| self.err("incomplete unicode escape"))?;
+        let raw = self
+            .bytes
+            .get(self.pos..end)
+            .ok_or_else(|| self.err("incomplete unicode escape"))?;
+        let mut val: u16 = 0;
+        for &b in raw {
+            let nibble = match b {
+                b'0'..=b'9' => (b - b'0') as u16,
+                b'a'..=b'f' => (b - b'a' + 10) as u16,
+                b'A'..=b'F' => (b - b'A' + 10) as u16,
+                _ => return Err(self.err("invalid hex digits in unicode escape")),
+            };
+            val = (val << 4) | nibble;
         }
-        let slice = &self.src[self.pos..self.pos + 4];
-        let val = u16::from_str_radix(slice, 16)
-            .map_err(|_| self.err("invalid hex digits in unicode escape"))?;
-        self.pos += 4;
+        self.pos = end;
         Ok(val)
     }
 

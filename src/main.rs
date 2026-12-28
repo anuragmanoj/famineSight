@@ -24,6 +24,8 @@ fn main() -> ExitCode {
     }
 }
 
+const MAX_CLI_INPUT_BYTES: usize = 64 * 1024 * 1024;
+
 fn run_cli() -> Result<(), DomainError> {
     let args: Vec<String> = std::env::args().collect();
     let cmd = args.get(1).map(String::as_str).unwrap_or("--help");
@@ -37,8 +39,14 @@ fn run_cli() -> Result<(), DomainError> {
 
     let mut input = String::new();
     io::stdin()
+        .take((MAX_CLI_INPUT_BYTES as u64) + 1)
         .read_to_string(&mut input)
         .map_err(|e| DomainError::IoError(e.to_string()))?;
+    if input.len() > MAX_CLI_INPUT_BYTES {
+        return Err(DomainError::IoError(format!(
+            "stdin payload exceeds maximum allowed size of {MAX_CLI_INPUT_BYTES} bytes"
+        )));
+    }
     let root = JsonValue::parse(&input)?;
     let obj = root.as_object()?;
 
