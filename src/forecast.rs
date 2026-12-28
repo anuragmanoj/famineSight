@@ -2,6 +2,9 @@ use crate::domain::{validate_simplex, DomainError, FusedState, IpcPhase, SOURCE_
 
 const NUM_CLASSES: usize = 5;
 
+/// Maximum allowed lagged feature window to bound memory and feature-matrix width.
+pub const MAX_LAG_WINDOW: usize = 4_096;
+
 /// Hyperparameters for lagged feature construction and L2 multinomial softmax training.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ForecastConfig {
@@ -32,6 +35,12 @@ impl ForecastConfig {
             return Err(DomainError::InvalidParameter {
                 name: "lag_window",
                 reason: "must be > 0",
+            });
+        }
+        if self.lag_window > MAX_LAG_WINDOW {
+            return Err(DomainError::InvalidParameter {
+                name: "lag_window",
+                reason: "exceeds MAX_LAG_WINDOW",
             });
         }
         if self.horizon_steps == 0 {
@@ -71,6 +80,12 @@ pub fn build_lagged_features(
             reason: "must be > 0",
         });
     }
+    if lag_window > MAX_LAG_WINDOW {
+        return Err(DomainError::InvalidParameter {
+            name: "lag_window",
+            reason: "exceeds MAX_LAG_WINDOW",
+        });
+    }
     if states.len() < lag_window {
         return Err(DomainError::InvalidParameter {
             name: "lag_window",
@@ -105,6 +120,12 @@ pub fn build_lagged_features(
         } else {
             0.0
         };
+        if !delta.is_finite() {
+            return Err(DomainError::NonFiniteValue {
+                field: "delta_stress",
+                value: delta,
+            });
+        }
         row.push(current.variance);
         row.push(delta);
         row.push((current.missing_sources as f64) / (SOURCE_COUNT as f64));
@@ -226,9 +247,30 @@ impl SoftmaxForecaster {
         let total_weight: f64 = y.iter().map(|p| class_weights[p.index()]).sum();
         let inv_weight = 1.0 / total_weight.max(1.0);
 
-        let mut weights = vec![0.0_f64; NUM_CLASSES * n_features];
+        let weight_len =
+            NUM_CLASSES
+                .checked_mul(n_features)
+                .ok_or(DomainError::InvalidParameter {
+                    name: "n_features",
+                    reason: "weight matrix size overflow",
+                })?;
+        let mut weights = Vec::new();
+        weights
+            .try_reserve_exact(weight_len)
+            .map_err(|_| DomainError::InvalidParameter {
+                name: "n_features",
+                reason: "weight matrix exceeds allocatable memory",
+            })?;
+        weights.resize(weight_len, 0.0_f64);
         let mut bias = [0.0_f64; NUM_CLASSES];
-        let mut grad_w = vec![0.0_f64; NUM_CLASSES * n_features];
+        let mut grad_w = Vec::new();
+        grad_w
+            .try_reserve_exact(weight_len)
+            .map_err(|_| DomainError::InvalidParameter {
+                name: "n_features",
+                reason: "gradient buffer exceeds allocatable memory",
+            })?;
+        grad_w.resize(weight_len, 0.0_f64);
 
         for _ in 0..config.epochs {
             grad_w.fill(0.0);

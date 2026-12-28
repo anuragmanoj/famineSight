@@ -99,9 +99,31 @@ pub fn median_and_mad(values: &[f64]) -> Result<(f64, f64), DomainError> {
     sorted.sort_by(f64::total_cmp);
     let med = median_sorted(&sorted);
 
-    let mut abs_devs: Vec<f64> = sorted.iter().map(|&x| (x - med).abs()).collect();
+    let mut abs_devs = Vec::with_capacity(sorted.len());
+    for &x in &sorted {
+        let dev = (x - med).abs();
+        if !dev.is_finite() {
+            return Err(DomainError::NonFiniteValue {
+                field: "abs_deviation",
+                value: dev,
+            });
+        }
+        abs_devs.push(dev);
+    }
     abs_devs.sort_by(f64::total_cmp);
     let mad = median_sorted(&abs_devs);
+    if !med.is_finite() {
+        return Err(DomainError::NonFiniteValue {
+            field: "median",
+            value: med,
+        });
+    }
+    if !mad.is_finite() {
+        return Err(DomainError::NonFiniteValue {
+            field: "mad",
+            value: mad,
+        });
+    }
     Ok((med, mad))
 }
 
@@ -117,7 +139,24 @@ pub fn robust_z_scores(values: &[f64], epsilon: f64) -> Result<Vec<f64>, DomainE
     }
     let (med, mad) = median_and_mad(values)?;
     let denom = MAD_SCALE * mad + epsilon;
-    Ok(values.iter().map(|&x| (x - med) / denom).collect())
+    if !denom.is_finite() || denom <= 0.0 {
+        return Err(DomainError::NonFiniteValue {
+            field: "mad_denominator",
+            value: denom,
+        });
+    }
+    let mut out = Vec::with_capacity(values.len());
+    for &x in values {
+        let z = (x - med) / denom;
+        if !z.is_finite() {
+            return Err(DomainError::NonFiniteValue {
+                field: "z_score",
+                value: z,
+            });
+        }
+        out.push(z);
+    }
+    Ok(out)
 }
 
 /// Fuse all observations belonging to a single region into a dense time series of latent states.
@@ -154,10 +193,22 @@ pub fn fuse_region(
         let raw_vals: Vec<f64> = bucket.iter().map(|&(_, v, _)| v).collect();
         let (med, mad) = median_and_mad(&raw_vals)?;
         let denom = MAD_SCALE * mad + config.epsilon;
+        if !denom.is_finite() || denom <= 0.0 {
+            return Err(DomainError::NonFiniteValue {
+                field: "mad_denominator",
+                value: denom,
+            });
+        }
         let polarity = source.stress_polarity();
 
         for &(step, value, confidence) in bucket {
             let z = polarity * ((value - med) / denom);
+            if !z.is_finite() {
+                return Err(DomainError::NonFiniteValue {
+                    field: "z_score",
+                    value: z,
+                });
+            }
             by_step
                 .entry(step)
                 .or_default()
@@ -184,13 +235,32 @@ pub fn fuse_region(
         });
     }
 
+    let total_steps = span
+        .checked_add(1)
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or(DomainError::InvalidParameter {
+            name: "max_timeline_span",
+            reason: "timeline length overflows platform capacity",
+        })?;
     let mut state = 0.0_f64;
     let mut variance = config.initial_variance;
-    let mut fused = Vec::with_capacity((span + 1) as usize);
+    let mut fused = Vec::new();
+    fused
+        .try_reserve_exact(total_steps)
+        .map_err(|_| DomainError::InvalidParameter {
+            name: "max_timeline_span",
+            reason: "timeline length exceeds allocatable memory",
+        })?;
 
     for step in min_step..=max_step {
         let mut s_pred = state;
         let mut p_pred = variance + config.process_noise;
+        if !p_pred.is_finite() {
+            return Err(DomainError::NonFiniteValue {
+                field: "variance",
+                value: p_pred,
+            });
+        }
         let mut observations_used = 0usize;
         let mut seen = [false; SOURCE_COUNT];
 
@@ -198,13 +268,29 @@ pub fn fuse_region(
             for &(source, z, confidence) in entries {
                 let r = config.obs_noise_base / confidence.max(config.epsilon);
                 if !r.is_finite() {
-                    continue;
+                    return Err(DomainError::NonFiniteValue {
+                        field: "obs_noise",
+                        value: r,
+                    });
+                }
+                let denom = p_pred + r;
+                if !denom.is_finite() || denom <= 0.0 {
+                    return Err(DomainError::NonFiniteValue {
+                        field: "kalman_denominator",
+                        value: denom,
+                    });
                 }
                 observations_used += 1;
                 seen[source.index()] = true;
-                let gain = p_pred / (p_pred + r);
+                let gain = p_pred / denom;
                 s_pred += gain * (z - s_pred);
                 p_pred = ((1.0 - gain) * p_pred).max(0.0);
+                if !s_pred.is_finite() || !p_pred.is_finite() {
+                    return Err(DomainError::NonFiniteValue {
+                        field: "stress_index",
+                        value: s_pred,
+                    });
+                }
             }
         }
 

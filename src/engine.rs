@@ -6,7 +6,7 @@ use crate::domain::{
     RegionId, SignalObservation, SignalSource, TimeStep, SOURCE_COUNT,
 };
 use crate::forecast::{
-    build_lagged_features, stress_to_ipc_phase, ForecastConfig, SoftmaxForecaster,
+    build_lagged_features, stress_to_ipc_phase, ForecastConfig, SoftmaxForecaster, MAX_LAG_WINDOW,
 };
 use crate::fusion::{fuse_region, FusionConfig};
 use crate::policy::AdvisoryPolicy;
@@ -31,14 +31,18 @@ pub struct PipelineOutput {
     pub advisory_only: bool,
 }
 
+/// Upper bound on worker threads spawned by parallel stages.
+pub const MAX_WORKER_THREADS: usize = 256;
+
 pub fn resolve_threads(requested: usize) -> usize {
-    if requested == 0 {
+    let raw = if requested == 0 {
         std::thread::available_parallelism()
             .map(|n| n.get())
             .unwrap_or(1)
     } else {
         requested
-    }
+    };
+    raw.clamp(1, MAX_WORKER_THREADS)
 }
 
 type RegionFusionBatch = Vec<(RegionId, Result<Vec<FusedState>, DomainError>)>;
@@ -115,8 +119,25 @@ fn build_padded_latest_feature(
     if states.is_empty() {
         return Err(DomainError::EmptyInput("fused states"));
     }
+    if lag_window == 0 || lag_window > MAX_LAG_WINDOW {
+        return Err(DomainError::InvalidParameter {
+            name: "lag_window",
+            reason: "must be in 1..=MAX_LAG_WINDOW",
+        });
+    }
+    let width = lag_window
+        .checked_add(3)
+        .ok_or(DomainError::InvalidParameter {
+            name: "lag_window",
+            reason: "lag_window overflows feature width",
+        })?;
     let pad = states[0].stress_index;
-    let mut row = Vec::with_capacity(lag_window + 3);
+    let mut row = Vec::new();
+    row.try_reserve_exact(width)
+        .map_err(|_| DomainError::InvalidParameter {
+            name: "lag_window",
+            reason: "lag_window exceeds allocatable memory",
+        })?;
     let missing = lag_window.saturating_sub(states.len());
     for _ in 0..missing {
         row.push(pad);
@@ -131,6 +152,12 @@ fn build_padded_latest_feature(
     } else {
         0.0
     };
+    if !delta.is_finite() {
+        return Err(DomainError::NonFiniteValue {
+            field: "delta_stress",
+            value: delta,
+        });
+    }
     row.push(current.variance);
     row.push(delta);
     row.push((current.missing_sources as f64) / (SOURCE_COUNT as f64));
