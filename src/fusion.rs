@@ -99,7 +99,17 @@ pub fn median_and_mad(values: &[f64]) -> Result<(f64, f64), DomainError> {
     sorted.sort_by(f64::total_cmp);
     let med = median_sorted(&sorted);
 
-    let mut abs_devs: Vec<f64> = sorted.iter().map(|&x| (x - med).abs()).collect();
+    let mut abs_devs = Vec::with_capacity(sorted.len());
+    for &x in &sorted {
+        let dev = (x - med).abs();
+        if !dev.is_finite() {
+            return Err(DomainError::NonFiniteValue {
+                field: "abs_deviation",
+                value: dev,
+            });
+        }
+        abs_devs.push(dev);
+    }
     abs_devs.sort_by(f64::total_cmp);
     let mad = median_sorted(&abs_devs);
     if !med.is_finite() {
@@ -258,7 +268,10 @@ pub fn fuse_region(
             for &(source, z, confidence) in entries {
                 let r = config.obs_noise_base / confidence.max(config.epsilon);
                 if !r.is_finite() {
-                    continue;
+                    return Err(DomainError::NonFiniteValue {
+                        field: "obs_noise",
+                        value: r,
+                    });
                 }
                 let denom = p_pred + r;
                 if !denom.is_finite() || denom <= 0.0 {

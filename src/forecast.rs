@@ -2,6 +2,9 @@ use crate::domain::{validate_simplex, DomainError, FusedState, IpcPhase, SOURCE_
 
 const NUM_CLASSES: usize = 5;
 
+/// Maximum allowed lagged feature window to bound memory and feature-matrix width.
+pub const MAX_LAG_WINDOW: usize = 4_096;
+
 /// Hyperparameters for lagged feature construction and L2 multinomial softmax training.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ForecastConfig {
@@ -32,6 +35,12 @@ impl ForecastConfig {
             return Err(DomainError::InvalidParameter {
                 name: "lag_window",
                 reason: "must be > 0",
+            });
+        }
+        if self.lag_window > MAX_LAG_WINDOW {
+            return Err(DomainError::InvalidParameter {
+                name: "lag_window",
+                reason: "exceeds MAX_LAG_WINDOW",
             });
         }
         if self.horizon_steps == 0 {
@@ -69,6 +78,12 @@ pub fn build_lagged_features(
         return Err(DomainError::InvalidParameter {
             name: "lag_window",
             reason: "must be > 0",
+        });
+    }
+    if lag_window > MAX_LAG_WINDOW {
+        return Err(DomainError::InvalidParameter {
+            name: "lag_window",
+            reason: "exceeds MAX_LAG_WINDOW",
         });
     }
     if states.len() < lag_window {

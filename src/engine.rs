@@ -6,7 +6,7 @@ use crate::domain::{
     RegionId, SignalObservation, SignalSource, TimeStep, SOURCE_COUNT,
 };
 use crate::forecast::{
-    build_lagged_features, stress_to_ipc_phase, ForecastConfig, SoftmaxForecaster,
+    build_lagged_features, stress_to_ipc_phase, ForecastConfig, SoftmaxForecaster, MAX_LAG_WINDOW,
 };
 use crate::fusion::{fuse_region, FusionConfig};
 use crate::policy::AdvisoryPolicy;
@@ -118,6 +118,12 @@ fn build_padded_latest_feature(
 ) -> Result<Vec<f64>, DomainError> {
     if states.is_empty() {
         return Err(DomainError::EmptyInput("fused states"));
+    }
+    if lag_window == 0 || lag_window > MAX_LAG_WINDOW {
+        return Err(DomainError::InvalidParameter {
+            name: "lag_window",
+            reason: "must be in 1..=MAX_LAG_WINDOW",
+        });
     }
     let width = lag_window
         .checked_add(3)

@@ -4,7 +4,7 @@ use faminesight::{
     avg_path_length, build_lagged_features, fuse_region, fuse_regions_parallel, median_and_mad,
     resolve_threads, robust_z_scores, run_pipeline, AdvisoryPolicy, DomainError, EngineConfig,
     ForecastConfig, FusedState, FusionConfig, IpcPhase, IsolationForest, IsolationForestConfig,
-    JsonValue, SignalObservation, SignalSource, SoftmaxForecaster, MAX_JSON_DEPTH,
+    JsonValue, SignalObservation, SignalSource, SoftmaxForecaster, MAX_JSON_DEPTH, MAX_LAG_WINDOW,
     MAX_WORKER_THREADS,
 };
 
@@ -117,7 +117,14 @@ fn nan_inf_and_extreme_values_rejected_across_numeric_modules() {
         ));
     }
 
-    // Extreme finite values whose difference or MAD denominator overflows f64 must fail cleanly.
+    // Extreme finite values whose deviation or MAD denominator overflows f64 must fail cleanly.
+    assert!(matches!(
+        median_and_mad(&[-f64::MAX, f64::MAX, f64::MAX]),
+        Err(DomainError::NonFiniteValue {
+            field: "abs_deviation",
+            ..
+        })
+    ));
     assert!(matches!(
         robust_z_scores(&[-1e308, -1e308, 1e308], 1e-6),
         Err(DomainError::NonFiniteValue { .. })
@@ -125,6 +132,33 @@ fn nan_inf_and_extreme_values_rejected_across_numeric_modules() {
     assert!(matches!(
         robust_z_scores(&[-1.5e308, -1.5e308, 1.5e308, 1.5e308], 1e-6),
         Err(DomainError::NonFiniteValue { .. })
+    ));
+
+    // Extreme finite obs_noise_base with small positive confidence must fail cleanly instead of skipping.
+    let huge_obs_noise = FusionConfig {
+        obs_noise_base: 1e308,
+        ..FusionConfig::default()
+    };
+    let small_conf_obs = vec![obs("R1", 0, SignalSource::AcledConflict, 5.0, 1e-6)];
+    assert!(matches!(
+        fuse_region("R1", &small_conf_obs, &huge_obs_noise),
+        Err(DomainError::NonFiniteValue {
+            field: "obs_noise",
+            ..
+        })
+    ));
+
+    // Oversized lag_window must be rejected before allocation.
+    let huge_lag = ForecastConfig {
+        lag_window: MAX_LAG_WINDOW + 1,
+        ..ForecastConfig::default()
+    };
+    assert!(matches!(
+        huge_lag.validate(),
+        Err(DomainError::InvalidParameter {
+            name: "lag_window",
+            ..
+        })
     ));
 
     let extreme_obs = vec![

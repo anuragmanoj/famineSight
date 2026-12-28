@@ -14,7 +14,7 @@
 - **Bounded parsing & resource limits:**
   - `JsonValue::parse` and `JsonValue::to_json_string` enforce `MAX_JSON_DEPTH` (64) to prevent stack exhaustion on hostile inputs, and decode `\uXXXX` escapes byte-safely without UTF-8 boundary panics.
   - The CLI bounds stdin reads (`MAX_CLI_INPUT_BYTES = 64 MiB`) and parallel stages bound worker thread counts (`MAX_WORKER_THREADS = 256`).
-  - Timeline gap expansion is bounded by `max_timeline_span` (default `100_000`) with checked arithmetic and fallible allocation (`try_reserve_exact`).
+  - Timeline gap expansion is bounded by `max_timeline_span` (default `100_000`) with checked arithmetic and fallible allocation (`try_reserve_exact`), and lagged feature windows are capped at `MAX_LAG_WINDOW` (4,096).
   - `avg_path_length` uses O(1) Euler-Mascheroni asymptotics for large `n` (`> 10_000`).
 - **Numeric invariants:** Non-finite (`NaN`, `±Inf`) inputs and intermediate float overflows in MAD standardization, Kalman updates, lagged features, and softmax optimization return `DomainError` rather than propagating invalid values.
 
