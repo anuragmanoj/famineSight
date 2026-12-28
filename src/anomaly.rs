@@ -39,7 +39,6 @@ impl IsolationForestConfig {
 
 /// Average path length of an unsuccessful search in a BST of size `n`.
 pub fn avg_path_length(n: usize) -> f64 {
-    const EULER_MASCHERONI: f64 = 0.577_215_664_901_532_9;
     const EXACT_HARMONIC_CUTOFF: usize = 10_000;
 
     if n <= 1 {
@@ -51,7 +50,7 @@ pub fn avg_path_length(n: usize) -> f64 {
             (1..n).map(|i| 1.0 / (i as f64)).sum()
         } else {
             let nm1 = (n - 1) as f64;
-            nm1.ln() + EULER_MASCHERONI + 1.0 / (2.0 * nm1)
+            nm1.ln() + std::f64::consts::EULER_GAMMA + 1.0 / (2.0 * nm1)
         };
         let nf = n as f64;
         2.0 * harmonic - (2.0 * (nf - 1.0) / nf)
